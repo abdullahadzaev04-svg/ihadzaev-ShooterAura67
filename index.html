@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ShooterAura+67</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { background:#000; display:flex; justify-content:center; align-items:center; height:100vh; font-family:'Courier New',monospace; overflow:hidden; user-select:none; cursor:crosshair; }
+        #game-wrapper { position:relative; width:100vw; height:100vh; max-width:1200px; max-height:800px; }
+        canvas { display:block; width:100%; height:100%; border:2px solid #4a2020; }
+        .panel { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(8,0,0,0.95); border:3px solid #5a2020; border-radius:12px; padding:25px; z-index:100; color:#ccc; min-width:350px; box-shadow:0 0 50px rgba(200,0,0,0.6); display:none; text-align:center; pointer-events:auto; }
+        .panel h2, .panel h3 { color:#ff4444; text-shadow:0 0 15px #ff0000; margin-bottom:15px; letter-spacing:4px; }
+        .panel button { display:block; width:100%; margin:6px 0; padding:12px; font-family:'Courier New',monospace; font-size:1em; background:#2c1010; color:#ddd; border:2px solid #5a2020; border-radius:6px; cursor:pointer; transition:0.2s; letter-spacing:2px; }
+        .panel button:hover { background:#4a2020; border-color:#aa4040; color:white; box-shadow:0 0 15px rgba(255,0,0,0.4); }
+        .panel button.locked { opacity:0.5; color:#888; pointer-events:none; }
+        .shop-item { display:flex; justify-content:space-between; align-items:center; padding:6px 10px; margin:2px 0; background:#1a0808; border-radius:4px; font-size:0.85em; }
+        .shop-item button { width:auto; padding:4px 14px; font-size:0.8em; }
+        #hud { position:absolute; bottom:10px; left:10px; right:10px; display:flex; justify-content:space-between; align-items:flex-end; pointer-events:none; color:#ddd; font-size:14px; text-shadow:0 0 8px black; z-index:20; background:rgba(0,0,0,0.5); padding:5px 15px; border-radius:8px; }
+        .slot { background:rgba(0,0,0,0.7); border:2px solid #5a3030; border-radius:8px; padding:5px 10px; margin:0 4px; text-align:center; min-width:70px; }
+        .slot.active { border-color:#ffaa00; box-shadow:0 0 8px #ffaa00; }
+        .slot .key { font-weight:bold; color:#ffaa00; }
+        #minimap-canvas { position:absolute; top:10px; right:10px; border:2px solid #5a3030; border-radius:50%; width:140px; height:140px; pointer-events:none; z-index:20; background:rgba(0,0,0,0.5); }
+        .level-btn { display: inline-block; margin: 5px; padding: 10px 20px; background: #2c1010; border: 2px solid #5a2020; color: #ddd; cursor: pointer; border-radius: 6px; }
+        .level-btn.locked { opacity: 0.5; pointer-events: none; }
+        #ammo-display { position:absolute; bottom:20px; right:20px; color:#fff; font-size:20px; font-family:'Courier New',monospace; text-shadow:0 0 8px black; background:rgba(0,0,0,0.6); padding:5px 15px; border-radius:8px; pointer-events:none; z-index:20; }
+        #fuel-bar { position:absolute; bottom:60px; right:20px; width:150px; height:12px; background:#333; border:1px solid #666; border-radius:6px; display:none; pointer-events:none; z-index:20; }
+        #fuel-fill { height:100%; width:0%; background:#ff6600; border-radius:6px; transition: width 0.1s; }
+    </style>
+</head>
+<body>
+<div id="game-wrapper">
+    <canvas id="gameCanvas"></canvas>
+    <canvas id="minimap-canvas" width="140" height="140"></canvas>
+    <div id="hud"></div>
+    <div id="ammo-display"></div>
+    <div id="fuel-bar"><div id="fuel-fill"></div></div>
+
+    <div id="main-menu" class="panel" style="display:flex; flex-direction:column;">
+        <h2>ShooterAura+67</h2>
+        <div id="level-select" style="margin-bottom:15px;"></div>
+        <button id="endless-btn">БЕСКОНЕЧНЫЙ РЕЖИМ</button>
+        <button id="shop-btn-menu">МАГАЗИН</button>
+        <button id="color-btn-menu">ЦВЕТА</button>
+        <button id="resume-btn" style="display:none;">ПРОДОЛЖИТЬ</button>
+    </div>
+
+    <div id="shop-panel" class="panel" style="max-height:85vh; overflow-y:auto; min-width:450px;">
+        <h3>МАГАЗИН</h3>
+        <div id="coins-display" style="color:#ffcc00; font-size:1.3em; margin-bottom:10px;">💰 0</div>
+        <div id="shop-items"></div>
+        <button id="close-shop">ЗАКРЫТЬ</button>
+    </div>
+
+    <div id="inventory-panel" class="panel" style="min-width:300px;">
+        <h3>ИНВЕНТАРЬ</h3>
+        <div id="inv-slots"></div>
+        <button id="close-inv">ЗАКРЫТЬ</button>
+    </div>
+
+    <div id="color-panel" class="panel">
+        <h3>ЦВЕТА</h3>
+        <label>Персонаж</label>
+        <input type="color" id="player-color" value="#ffcc00">
+        <label>Оружие</label>
+        <input type="color" id="weapon-color" value="#888888">
+        <button id="close-color">ЗАКРЫТЬ</button>
+    </div>
+</div>
+
+<script>
+(function() {
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const minimapCanvas = document.getElementById('minimap-canvas');
+    const minimapCtx = minimapCanvas.getContext('2d');
+    const mainMenu = document.getElementById('main-menu');
+    const shopPanel = document.getElementById('shop-panel');
+    const inventoryPanel = document.getElementById('inventory-panel');
+    const colorPanel = document.getElementById('color-panel');
+    const coinsDisplay = document.getElementById('coins-display');
+    const shopItemsDiv = document.getElementById('shop-items');
+    const invSlotsDiv = document.getElementById('inv-slots');
+    const resumeBtn = document.getElementById('resume-btn');
+    const hud = document.getElementById('hud');
+    const levelSelectDiv = document.getElementById('level-select');
+    const ammoDisplay = document.getElementById('ammo-display');
+    const fuelBar = document.getElementById('fuel-bar');
+    const fuelFill = document.getElementById('fuel-fill');
+
+    const WORLD_WIDTH = 3000;
+    const WORLD_HEIGHT = 3000;
+    const MAX_LEVELS = 8;
+
+    let gameState = 'menu';
+    let mode = 'levels';
+    let currentLevel = 1;
+    let unlockedLevel = 1;
+    let coins = 0;
+    let playerColor = '#ffcc00';
+    let weaponColor = '#888888';
+
+    let player = {
+        x: WORLD_WIDTH/2, y: WORLD_HEIGHT/2,
+        hp: 5000, maxHp: 5000,
+        speed: 400, baseSpeed: 400,
+        radius: 18,
+        angle: 0,
+        poisonedTimer: 0,
+        reloadTimer: 0, reloading: false
+    };
+
+    let enemies = [];
+    let bullets = [];
+    let boss = null;
+    let walls = [];
+    let decorations = [];
+    let explosions = [];
+    let shockwaves = [];
+    let cracks = [];
+    let purpleOverlayTimer = 0;
+    let levelMobsTotal = 0, levelMobsKilled = 0;
+    let bossSpawned = false, bossDefeated = false, levelComplete = false;
+
+    let enemySpawnQueue = [];
+    let spawnTimer = 0;
+    const SPAWN_INTERVAL = 0.6;
+
+    let slot1Weapons = [];
+    let activeSlot1 = null;
+    let slot2Weapons = ['G22'];
+    let activeSlot2 = 'G22';
+    let currentWeaponSlot = 2;
+    let grenades = 0;
+    let medkits = 0;
+    let speedDrinks = 0;
+    const MAX_CONSUMABLES = 5;
+    let ammo = {};
+
+    let speedBoostTimer = 0;
+    let paralyzeTimer = 0;
+    let lastShotTime = 0;
+    let keys = {};
+    let mouse = { x: 0, y: 0, down: false };
+
+    const levelBackgrounds = {
+        1: "https://img.freepik.com/premium-photo/deep-space-3d-rendering-3d-illustration_94937-300.jpg",
+        2: "https://zefirka.club/uploads/posts/2023-01/thumbs/1673908938_21-zefirka-club-p-igrovoe-pole-vid-sverkhu-23.jpg",
+        3: "https://img.magnific.com/free-vector/desert-landscape-with-sparse-vegetation_1308-178017.jpg?semt=ais_hybrid&w=740&q=80",
+        4: "https://cdn.pixabay.com/photo/2023/03/22/05/30/ai-generated-7871633_1280.jpg",
+        5: "https://cdn.pixabay.com/photo/2024/02/05/15/24/ai-generated-8553767_1280.jpg",
+        6: "https://cdn.pixabay.com/photo/2023/05/31/17/46/ai-generated-8032043_1280.jpg",
+        7: "https://cdn.pixabay.com/photo/2023/06/18/09/48/ai-generated-8071866_1280.jpg",
+        8: "https://cdn.pixabay.com/photo/2023/10/14/12/29/ai-generated-8314381_1280.jpg"
+    };
+    const bgImage = new Image();
+    bgImage.crossOrigin = "anonymous";
+
+    const weaponsData = {
+        'M4A1': { type:'rifle', damage:30, fireRate:0.04, magSize:100, reloadTime:2.0, spread:0.08, price:800, slot:1 },
+        'P90':  { type:'rifle', damage:40, fireRate:0.02, magSize:100, reloadTime:1.8, spread:0.12, price:1000, slot:1 },
+        'AK47': { type:'rifle', damage:50, fireRate:0.05, magSize:100, reloadTime:2.2, spread:0.1, price:1200, slot:1 },
+        'Flamethrower': { type:'flame', damage:15, fireRate:0.08, magSize:100, reloadTime:3.0, spread:0.25, price:1500, slot:1 },
+        'G22': { type:'pistol', damage:35, fireRate:0.35, magSize:15, reloadTime:1.2, spread:0.02, price:0, slot:2 },
+        'Revolver': { type:'pistol', damage:100, fireRate:0.7, magSize:6, reloadTime:2.0, spread:0.03, price:200, slot:2 },
+        'TEC-9': { type:'pistol', damage:30, fireRate:0.18, magSize:20, reloadTime:1.4, spread:0.06, price:600, slot:2 },
+        'FiveSeven': { type:'pistol', damage:38, fireRate:0.25, magSize:20, reloadTime:1.3, spread:0.04, price:700, slot:2 },
+        'DesertEagle': { type:'pistol', damage:140, fireRate:0.9, magSize:7, reloadTime:2.3, spread:0.05, price:700, slot:2 },
+        'P350': { type:'pistol', damage:50, fireRate:0.3, magSize:12, reloadTime:1.5, spread:0.03, price:300, slot:2 }
+    };
+
+    function initAmmo(id) { if(weaponsData[id]) ammo[id] = { current: weaponsData[id].magSize }; }
+    function saveGame() { localStorage.setItem('ShooterAura67', JSON.stringify({ unlockedLevel, coins, slot1Weapons, activeSlot1, slot2Weapons, activeSlot2, grenades, medkits, speedDrinks, playerColor, weaponColor, ammo, currentWeaponSlot })); }
+    function loadGame() {
+        const data = localStorage.getItem('ShooterAura67');
+        if(!data) {
+            coins = 3000; currentWeaponSlot = 2;
+            slot1Weapons = []; activeSlot1 = null;
+            slot2Weapons = ['G22']; activeSlot2 = 'G22';
+            grenades = 0; medkits = 0; speedDrinks = 0;
+            ammo = {}; initAmmo('G22');
+            return;
+        }
+        try {
+            const s = JSON.parse(data);
+            unlockedLevel = Math.min(s.unlockedLevel||1, MAX_LEVELS);
+            coins = 3000; // всегда 3000 монет
+            slot1Weapons = []; activeSlot1 = null;
+            slot2Weapons = ['G22']; activeSlot2 = 'G22';
+            grenades = 0; medkits = 0; speedDrinks = 0;
+            playerColor = s.playerColor||'#ffcc00'; weaponColor = s.weaponColor||'#888888';
+            ammo = {}; currentWeaponSlot = 2;
+            initAmmo('G22');
+            saveGame();
+        } catch(e) { coins = 3000; currentWeaponSlot = 2; }
+    }
+
+    function generateWalls(level) {
+        walls = [];
+        if(level === 1) {
+            for(let i=0;i<100;i++){
+                let w=20+Math.random()*60, h=20+Math.random()*60;
+                let x=Math.random()*(WORLD_WIDTH-w-20)+10, y=Math.random()*(WORLD_HEIGHT-h-20)+10;
+                if(Math.hypot(x+w/2-player.x,y+h/2-player.y)<200) continue;
+                walls.push({x,y,w,h, type:'wall', color: 'hsl('+Math.floor(Math.random()*360)+', 70%, 60%)'});
+            }
+            for(let i=0;i<25;i++){
+                let s=15+Math.random()*20;
+                let x=Math.random()*(WORLD_WIDTH-s-20)+10, y=Math.random()*(WORLD_HEIGHT-s-20)+10;
+                walls.push({x,y,w:s,h:s, type:'barrel'});
+            }
+        } else {
+            let count, wMin, wMax, hMin, hMax;
+            if(level<=3){count=45+level*5;wMin=30;wMax=80;hMin=30;hMax=80;}
+            else if(level<=6){count=55+level*3;wMin=20;wMax=50;hMin=20;hMax=50;}
+            else{count=30+level*5;wMin=10;wMax=30;hMin=10;hMax=30;}
+            for(let i=0;i<count;i++){
+                let w=wMin+Math.random()*(wMax-wMin), h=hMin+Math.random()*(hMax-hMin);
+                let x=Math.random()*(WORLD_WIDTH-w-20)+10, y=Math.random()*(WORLD_HEIGHT-h-20)+10;
+                if(Math.hypot(x+w/2-player.x,y+h/2-player.y)<200) continue;
+                walls.push({x,y,w,h, type:'wall', color:'#2a1a1a'});
+            }
+        }
+        if(level===2 || level===3) {
+            let bushCount = level===2 ? 60 : 45;
+            for(let i=0;i<bushCount;i++){
+                let s=20+Math.random()*35;
+                let x=Math.random()*(WORLD_WIDTH-s-20)+10, y=Math.random()*(WORLD_HEIGHT-s-20)+10;
+                if(Math.hypot(x+s/2-player.x,y+s/2-player.y)<200) continue;
+                walls.push({x,y,w:s,h:s, type:'bush'});
+            }
+        }
+    }
+
+    function generateDecorations(level) {
+        decorations = [];
+        if(level===1) for(let i=0;i<15;i++) decorations.push({type:'rock',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+        else if(level===2) for(let i=0;i<25;i++) decorations.push({type:'barrel',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+        else if(level===3) for(let i=0;i<20;i++) decorations.push({type:'crate',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+        else if(level===4) for(let i=0;i<30;i++) decorations.push({type:'lamp',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+        else if(level===5) {
+            for(let i=0;i<20;i++) decorations.push({type:'bed',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+            for(let i=0;i<30;i++) decorations.push({type:'cross',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+        }
+        else if(level===6) for(let i=0;i<45;i++) decorations.push({type:'vine',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+        else if(level===7) for(let i=0;i<20;i++) decorations.push({type:'statue',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+        else if(level===8) for(let i=0;i<35;i++) decorations.push({type:'tentacle',x:Math.random()*WORLD_WIDTH,y:Math.random()*WORLD_HEIGHT});
+    }
+
+    function bulletHitsWall(b){ for(let w of walls) if(b.x>w.x&&b.x<w.x+w.w&&b.y>w.y&&b.y<w.y+w.h) return true; return false; }
+
+    function getRandomSpawn(){
+        for(let tries=0;tries<200;tries++){
+            let x=100+Math.random()*(WORLD_WIDTH-200), y=100+Math.random()*(WORLD_HEIGHT-200);
+            if(Math.hypot(x-player.x,y-player.y)<500) continue;
+            if(!walls.some(w=>x>w.x&&x<w.x+w.w&&y>w.y&&y<w.y+w.h)) return {x,y};
+        }
+        return {x:player.x+400,y:player.y};
+    }
+
+    function spawnEnemiesForLevel(level){
+        enemies=[]; boss=null; bossSpawned=false; bossDefeated=false; levelComplete=false;
+        let count=Math.floor(20+level*5+Math.random()*10);
+        levelMobsTotal=count; levelMobsKilled=0;
+        enemySpawnQueue=[];
+        let baseHP=700;
+        for(let i=0;i<count;i++){
+            let r=Math.random(), type;
+            if(r<0.4) type='melee'; else if(r<0.75) type='shooter'; else type='poison';
+            let pos=getRandomSpawn();
+            enemySpawnQueue.push({x:pos.x,y:pos.y,hp:baseHP*(1+(level-1)*0.3),maxHp:baseHP*(1+(level-1)*0.3),type,radius:20,speed:250+Math.random()*10,shootTimer:0,burnTimer:0});
+        }
+    }
+
+    function spawnBoss(level){
+        let pos=getRandomSpawn();
+        boss = {
+            x:pos.x, y:pos.y,
+            hp:60000*(1+(level-1)*0.5), maxHp:60000*(1+(level-1)*0.5),
+            radius:70+level*5,
+            speed:263,
+            damage:200+level*20,
+            stompCooldown:3,
+            shootTimer: 0,
+            shootCooldown: 1.8
+        };
+        bossSpawned=true;
+    }
+
+    function getActiveWeaponId(){
+        if(currentWeaponSlot === 1 && activeSlot1 && weaponsData[activeSlot1]) return activeSlot1;
+        if(currentWeaponSlot === 2 && activeSlot2 && weaponsData[activeSlot2]) return activeSlot2;
+        return null;
+    }
+
+    function shootWeapon(id){
+        if(player.reloading) return;
+        const weapon=weaponsData[id]; if(!weapon) return;
+        const a=ammo[id]; if(!a || a.current<=0) return;
+        let now=performance.now()/1000;
+        if(now-lastShotTime < weapon.fireRate) return;
+        lastShotTime=now;
+        a.current--;
+        let angle=player.angle+(Math.random()-0.5)*weapon.spread*2;
+        if(weapon.type==='flame'){
+            for(let i=0;i<5;i++){
+                let a=angle+(Math.random()-0.5)*0.4;
+                bullets.push({x:player.x,y:player.y,vx:Math.cos(a)*500,vy:Math.sin(a)*500,damage:weapon.damage,life:0.5,type:'flame',color:'#ff4500'});
+            }
+        } else {
+            bullets.push({x:player.x,y:player.y,vx:Math.cos(angle)*900,vy:Math.sin(angle)*900,damage:weapon.damage,life:1.5,type:'bullet',color:weaponColor});
+        }
+    }
+
+    function reloadWeapon(){
+        if(player.reloading) return;
+        const id=getActiveWeaponId(); if(!id) return;
+        const a=ammo[id]; if(!a || a.current===weaponsData[id].magSize) return;
+        player.reloading=true; player.reloadTimer=weaponsData[id].reloadTime;
+    }
+
+    function finishReload(){
+        if(!player.reloading) return;
+        const id=getActiveWeaponId(); if(!id) return;
+        ammo[id].current=weaponsData[id].magSize;
+        player.reloading=false; player.reloadTimer=0;
+    }
+
+    function createExplosion(x, y, radius) { explosions.push({x, y, radius, maxRadius: radius, life: 0.5}); }
+
+    function throwGrenade(){
+        if(grenades<=0) return;
+        grenades--;
+        let angle=player.angle;
+        bullets.push({x:player.x,y:player.y,vx:Math.cos(angle)*350,vy:Math.sin(angle)*350,damage:250,life:1.5,type:'grenade',color:'#888',radius:120});
+    }
+
+    function useMedkit(){
+        if(medkits<=0) return;
+        medkits--;
+        player.hp = Math.min(player.maxHp, player.hp + Math.floor(player.maxHp * 0.5));
+    }
+
+    function useSpeedDrink(){ if(speedDrinks>0){ speedDrinks--; speedBoostTimer=8; } }
+
+    function update(dt){
+        if(gameState!=='playing') return;
+        if(player.reloading){ player.reloadTimer-=dt; if(player.reloadTimer<=0) finishReload(); }
+
+        if(enemySpawnQueue.length>0){
+            spawnTimer+=dt;
+            while(spawnTimer>=SPAWN_INTERVAL && enemySpawnQueue.length>0){ enemies.push(enemySpawnQueue.shift()); spawnTimer-=SPAWN_INTERVAL; }
+        }
+
+        let mx=0, my=0;
+        if(keys['KeyW']||keys['ArrowUp']) my-=1;
+        if(keys['KeyS']||keys['ArrowDown']) my+=1;
+        if(keys['KeyA']||keys['ArrowLeft']) mx-=1;
+        if(keys['KeyD']||keys['ArrowRight']) mx+=1;
+        if(mx!==0||my!==0){ let len=Math.sqrt(mx*mx+my*my); mx/=len; my/=len; }
+        let spd=player.speed;
+        if(speedBoostTimer>0){ spd*=1.8; speedBoostTimer-=dt; if(speedBoostTimer<0) speedBoostTimer=0; }
+        if(paralyzeTimer>0){ spd=0; paralyzeTimer-=dt; if(paralyzeTimer<0) paralyzeTimer=0; }
+        player.x+=mx*spd*dt; player.y+=my*spd*dt;
+        player.x=Math.max(player.radius,Math.min(WORLD_WIDTH-player.radius,player.x));
+        player.y=Math.max(player.radius,Math.min(WORLD_HEIGHT-player.radius,player.y));
+        for(let w of walls){
+            let cx=Math.max(w.x,Math.min(player.x,w.x+w.w)), cy=Math.max(w.y,Math.min(player.y,w.y+w.h));
+            if(Math.hypot(player.x-cx,player.y-cy)<player.radius){
+                let ang=Math.atan2(player.y-cy,player.x-cx);
+                player.x=cx+Math.cos(ang)*player.radius; player.y=cy+Math.sin(ang)*player.radius;
+            }
+        }
+        if(player.poisonedTimer>0){ player.poisonedTimer-=dt; player.hp-=25*dt; }
+        if(purpleOverlayTimer > 0) purpleOverlayTimer -= dt;
+        player.angle=Math.atan2(mouse.y+camera.y-player.y, mouse.x+camera.x-player.x);
+        if(mouse.down){ const id=getActiveWeaponId(); if(id) shootWeapon(id); }
+
+        for(let e of enemies){
+            let dx=player.x-e.x, dy=player.y-e.y, dist=Math.sqrt(dx*dx+dy*dy);
+            if(dist>0){
+                let nextX=e.x+(dx/dist)*e.speed*dt, nextY=e.y+(dy/dist)*e.speed*dt;
+                if(!walls.some(w=>nextX>w.x&&nextX<w.x+w.w&&nextY>w.y&&nextY<w.y+w.h)){ e.x=nextX; e.y=nextY; }
+            }
+            let distToPlayer=Math.hypot(player.x-e.x,player.y-e.y);
+            let minDist=player.radius+e.radius;
+            if(distToPlayer<minDist && distToPlayer>0){
+                let ang=Math.atan2(e.y-player.y,e.x-player.x);
+                e.x=player.x+Math.cos(ang)*minDist; e.y=player.y+Math.sin(ang)*minDist;
+            }
+            if(e.type==='melee' && distToPlayer<minDist) player.hp-=60*dt;
+            if(e.type==='poison' && distToPlayer<minDist+40) player.poisonedTimer=3;
+            if(e.type==='shooter'){
+                e.shootTimer+=dt;
+                if(e.shootTimer>1.2 && distToPlayer<600){ e.shootTimer=0; let ang=Math.atan2(player.y-e.y,player.x-e.x); bullets.push({x:e.x,y:e.y,vx:Math.cos(ang)*300,vy:Math.sin(ang)*300,damage:50,life:2,type:'enemyBullet',color:'#ff5555'}); }
+            }
+            if(e.burnTimer>0){ e.burnTimer-=dt; e.hp-=25*dt; }
+        }
+
+        if(boss && bossSpawned && !bossDefeated){
+            let dx=player.x-boss.x, dy=player.y-boss.y, dist=Math.sqrt(dx*dx+dy*dy);
+            if(dist>0){ boss.x+=(dx/dist)*boss.speed*dt; boss.y+=(dy/dist)*boss.speed*dt; }
+            if(dist < boss.radius+player.radius) {
+                player.hp -= boss.damage*dt;
+                if(player.poisonedTimer <= 0.1) player.poisonedTimer = 3;
+            }
+            boss.shootTimer += dt;
+            if(boss.shootTimer >= boss.shootCooldown && dist < 700 && dist > 150) {
+                boss.shootTimer = 0;
+                let ang = Math.atan2(player.y-boss.y, player.x-boss.x);
+                bullets.push({
+                    x: boss.x, y: boss.y,
+                    vx: Math.cos(ang)*750, vy: Math.sin(ang)*750,
+                    damage: 80,
+                    life: 2.5,
+                    type: 'bossBullet',
+                    color: '#aa00ff',
+                    radius: 12
+                });
+            }
+            boss.stompCooldown-=dt;
+            if(boss.stompCooldown<=0 && dist<300){
+                boss.stompCooldown=4+Math.random()*4;
+                shockwaves.push({x:boss.x, y:boss.y, radius:10, maxRadius:200, life:0.6});
+                for(let i=0; i<8; i++) {
+                    let angle = (i/8)*Math.PI*2 + Math.random()*0.2;
+                    let len = 150 + Math.random()*100;
+                    cracks.push({ x: boss.x, y: boss.y, endX: boss.x + Math.cos(angle)*len, endY: boss.y + Math.sin(angle)*len, life: 0.5, maxLife: 0.5 });
+                }
+                if(dist<180){ paralyzeTimer=2.5; player.hp-=200; purpleOverlayTimer = 0.8; }
+            }
+        }
+
+        for(let i=shockwaves.length-1;i>=0;i--){ let s=shockwaves[i]; s.life-=dt; if(s.life<=0) shockwaves.splice(i,1); }
+        for(let i=cracks.length-1;i>=0;i--){ let c=cracks[i]; c.life-=dt; if(c.life<=0) cracks.splice(i,1); }
+
+        for(let i=bullets.length-1;i>=0;i--){
+            let b=bullets[i];
+            b.x+=b.vx*dt; b.y+=b.vy*dt; b.life-=dt;
+            if(b.type==='grenade') {
+                if(b.life<=0.1) {
+                    createExplosion(b.x, b.y, b.radius);
+                    let r=b.radius;
+                    for(let e of enemies) if(Math.hypot(e.x-b.x,e.y-b.y)<r){ e.hp-=b.damage; }
+                    if(boss && Math.hypot(boss.x-b.x,boss.y-b.y)<r){ boss.hp-=b.damage; }
+                    bullets.splice(i,1);
+                }
+                continue;
+            }
+            if(b.life<=0||b.x<0||b.x>WORLD_WIDTH||b.y<0||b.y>WORLD_HEIGHT||bulletHitsWall(b)){ bullets.splice(i,1); continue; }
+            if(b.type==='bossBullet'){
+                if(Math.hypot(player.x-b.x, player.y-b.y) < player.radius){
+                    player.hp -= b.damage;
+                    player.poisonedTimer = 3;
+                    bullets.splice(i,1);
+                }
+                continue;
+            }
+            if(b.type!=='enemyBullet'){
+                for(let e of enemies){
+                    if(Math.hypot(e.x-b.x,e.y-b.y)<e.radius){
+                        e.hp-=b.damage; if(b.type==='flame') e.burnTimer=2.0;
+                        bullets.splice(i,1); break;
+                    }
+                }
+                if(boss && i>=0 && bullets[i] && Math.hypot(boss.x-b.x,boss.y-b.y)<boss.radius){
+                    boss.hp-=b.damage; if(b.type==='flame') boss.burnTimer=2.0;
+                    bullets.splice(i,1);
+                }
+            } else if(b.type==='enemyBullet' && Math.hypot(player.x-b.x,player.y-b.y)<player.radius){
+                player.hp-=b.damage; bullets.splice(i,1);
+            }
+        }
+
+        for(let i=explosions.length-1;i>=0;i--){ let e=explosions[i]; e.life-=dt; if(e.life<=0) explosions.splice(i,1); }
+
+        enemies=enemies.filter(e=>{ if(e.hp<=0){ levelMobsKilled++; coins+=40; return false; } return true; });
+
+        if(mode==='levels' && enemies.length===0 && enemySpawnQueue.length===0 && !bossSpawned && !bossDefeated && !levelComplete) spawnBoss(currentLevel);
+        if(mode==='endless' && enemies.length===0 && enemySpawnQueue.length===0 && !bossSpawned){ spawnEnemiesForLevel(1); if(Math.random()<0.4) spawnBoss(1); }
+
+        if(boss && boss.hp<=0 && !bossDefeated){
+            bossDefeated=true; coins+=300; levelComplete=true;
+            if(mode==='levels'){
+                if(currentLevel===unlockedLevel) unlockedLevel=Math.min(unlockedLevel+1,MAX_LEVELS);
+                coins+=1000; saveGame();
+                setTimeout(()=>{ alert('Уровень пройден! +1000 монет.'); gameState='menu'; mainMenu.style.display='flex'; updateLevelButtons(); },100);
+            }
+        }
+        if(player.hp<=0){ player.hp=0; gameState='menu'; mainMenu.style.display='flex'; alert('Вы погибли...'); }
+    }
+
+    let camera={x:0,y:0};
+    function draw(){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        camera.x=player.x-canvas.width/2; camera.y=player.y-canvas.height/2;
+        ctx.save(); ctx.translate(-camera.x,-camera.y);
+
+        if(bgImage.complete && bgImage.naturalWidth>0) {
+            ctx.drawImage(bgImage, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+        } else {
+            let bgColor='#111';
+            if(mode==='levels') {
+                if(currentLevel===1) bgColor='#1a1a2e'; else if(currentLevel===2) bgColor='#1a2e1a';
+                else if(currentLevel===3) bgColor='#2e1a1a'; else if(currentLevel===4) bgColor='#1a2e2e';
+                else if(currentLevel===5) bgColor='#e0e0e0'; else if(currentLevel===6) bgColor='#2e8b57';
+                else if(currentLevel===7) bgColor='#4a4a4a'; else bgColor='#3a0a0a';
+            }
+            ctx.fillStyle=bgColor; ctx.fillRect(0,0,WORLD_WIDTH,WORLD_HEIGHT);
+        }
+
+        for(let w of walls) {
+            if(w.type==='bush') {
+                ctx.fillStyle='#0f5f0f'; ctx.fillRect(w.x,w.y,w.w,w.h);
+                ctx.strokeStyle='#003300'; ctx.lineWidth=2; ctx.strokeRect(w.x,w.y,w.w,w.h);
+                ctx.fillStyle='#2d8a2d'; ctx.beginPath(); ctx.arc(w.x+w.w/2, w.y+w.h/2, w.w/2.2, 0, Math.PI*2); ctx.fill();
+            } else {
+                ctx.fillStyle = w.color || '#2a1a1a';
+                ctx.fillRect(w.x,w.y,w.w,w.h);
+                ctx.strokeStyle='#555'; ctx.strokeRect(w.x,w.y,w.w,w.h);
+            }
+        }
+        for(let d of decorations){
+            ctx.save(); ctx.translate(d.x,d.y);
+            if(d.type==='rock'){ ctx.fillStyle='#666'; ctx.beginPath(); ctx.ellipse(0,0,10,8,0,0,Math.PI*2); ctx.fill(); }
+            else if(d.type==='barrel'){ ctx.fillStyle='#8B4513'; ctx.fillRect(-8,-12,16,24); ctx.strokeStyle='#333'; ctx.strokeRect(-8,-12,16,24); }
+            else if(d.type==='crate'){ ctx.fillStyle='#a0522d'; ctx.fillRect(-10,-10,20,20); ctx.strokeStyle='#555'; ctx.strokeRect(-10,-10,20,20); }
+            else if(d.type==='lamp'){ ctx.fillStyle='#ffff00'; ctx.beginPath(); ctx.arc(0,0,6,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#888'; ctx.fillRect(-1,-10,2,10); }
+            else if(d.type==='bed'){ ctx.fillStyle='#ddd'; ctx.fillRect(-20,-10,40,20); ctx.fillStyle='#fff'; ctx.fillRect(-18,-8,36,16); }
+            else if(d.type==='cross'){ ctx.fillStyle='#ff0000'; ctx.fillRect(-5,-15,10,30); ctx.fillRect(-15,-5,30,10); }
+            else if(d.type==='vine'){ ctx.strokeStyle='#228b22'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(-5,0); ctx.lineTo(5,10); ctx.stroke(); }
+            else if(d.type==='statue'){ ctx.fillStyle='#aaa'; ctx.fillRect(-8,-20,16,40); ctx.beginPath(); ctx.arc(0,-24,8,0,Math.PI*2); ctx.fill(); }
+            else if(d.type==='tentacle'){ ctx.strokeStyle='#aa00aa'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(0,0); ctx.quadraticCurveTo(5,10,10,20); ctx.stroke(); }
+            ctx.restore();
+        }
+
+        for(let e of explosions) {
+            let alpha = e.life / 0.5;
+            let radius = e.maxRadius * (1 - alpha);
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = '#ffaa00'; ctx.beginPath(); ctx.arc(e.x, e.y, radius, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#ff4400'; ctx.beginPath(); ctx.arc(e.x, e.y, radius*0.7, 0, Math.PI*2); ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+        for(let s of shockwaves) {
+            let alpha = s.life / 0.6;
+            let radius = s.maxRadius * (1 - alpha);
+            ctx.globalAlpha = alpha * 0.6;
+            ctx.strokeStyle = '#aa00ff'; ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.arc(s.x, s.y, radius, 0, Math.PI*2); ctx.stroke();
+            ctx.globalAlpha = 1;
+        }
+        for(let c of cracks) {
+            let alpha = c.life / c.maxLife;
+            ctx.globalAlpha = alpha * 0.7;
+            ctx.strokeStyle = '#440066'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.endX, c.endY); ctx.stroke();
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(c.x + (c.endX-c.x)*0.4, c.y + (c.endY-c.y)*0.4);
+            ctx.lineTo(c.x + (c.endX-c.x)*0.6 + (Math.random()-0.5)*20, c.y + (c.endY-c.y)*0.6 + (Math.random()-0.5)*20); ctx.stroke();
+            ctx.globalAlpha = 1;
+        }
+
+        for(let e of enemies){
+            ctx.save(); ctx.translate(e.x, e.y - 8);
+            let color = e.type==='melee'?'#ff8c00':e.type==='shooter'?'#ff3333':'#33cc33';
+            ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 8;
+            ctx.beginPath(); ctx.arc(0,0,e.radius,0,Math.PI*2); ctx.fill();
+            ctx.restore();
+            ctx.fillStyle='#333'; ctx.fillRect(e.x-20,e.y-28,40,5);
+            ctx.fillStyle='#ff0000'; ctx.fillRect(e.x-20,e.y-28,40*(e.hp/e.maxHp),5);
+        }
+
+        if(boss && bossSpawned && !bossDefeated){
+            ctx.save(); ctx.translate(boss.x, boss.y);
+            ctx.fillStyle = '#8a2be2'; ctx.shadowColor = '#8a2be2'; ctx.shadowBlur = 20;
+            ctx.beginPath(); ctx.arc(0,0,boss.radius,0,Math.PI*2); ctx.fill();
+            ctx.restore();
+            let bossBarWidth=120, bossBarY=boss.y-70;
+            ctx.fillStyle='#333'; ctx.fillRect(boss.x-bossBarWidth/2,bossBarY,bossBarWidth,8);
+            ctx.fillStyle='#cc0000'; ctx.fillRect(boss.x-bossBarWidth/2,bossBarY,bossBarWidth*(boss.hp/boss.maxHp),8);
+            ctx.strokeStyle='#fff'; ctx.strokeRect(boss.x-bossBarWidth/2,bossBarY,bossBarWidth,8);
+            ctx.fillStyle='#ff3333'; ctx.font='bold 14px "Courier New"'; ctx.textAlign='center'; ctx.fillText('БОСС',boss.x,bossBarY-5);
+        }
+
+        ctx.save(); ctx.translate(player.x,player.y);
+        ctx.fillStyle=playerColor; ctx.shadowColor=playerColor; ctx.shadowBlur=12;
+        ctx.beginPath(); ctx.arc(0,0,player.radius,0,Math.PI*2); ctx.fill();
+        ctx.rotate(player.angle);
+        ctx.fillStyle=weaponColor; ctx.fillRect(10,-5,30,10); ctx.fillStyle='#333'; ctx.fillRect(10,-8,10,16);
+        ctx.restore();
+        for(let b of bullets){ 
+            let r = b.type==='bossBullet' ? b.radius : (b.type==='grenade'?8:4);
+            ctx.fillStyle=b.color; ctx.beginPath(); ctx.arc(b.x,b.y,r,0,Math.PI*2); ctx.fill(); 
+        }
+        if(purpleOverlayTimer > 0) {
+            ctx.globalAlpha = 0.3 * Math.min(purpleOverlayTimer, 0.5);
+            ctx.fillStyle = '#8a2be2'; ctx.fillRect(0,0,WORLD_WIDTH,WORLD_HEIGHT);
+            ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+
+        minimapCtx.clearRect(0,0,140,140); minimapCtx.fillStyle='rgba(0,0,0,0.5)'; minimapCtx.fillRect(0,0,140,140);
+        let scale=140/WORLD_WIDTH; minimapCtx.fillStyle='#555';
+        for(let w of walls) minimapCtx.fillRect(w.x*scale,w.y*scale,w.w*scale,w.h*scale);
+        for(let e of enemies){ minimapCtx.fillStyle='#33ff33'; minimapCtx.beginPath(); minimapCtx.arc(e.x*scale,e.y*scale,2,0,Math.PI*2); minimapCtx.fill(); }
+        if(boss && bossSpawned){ minimapCtx.fillStyle='#ff0000'; minimapCtx.beginPath(); minimapCtx.arc(boss.x*scale,boss.y*scale,4,0,Math.PI*2); minimapCtx.fill(); }
+        minimapCtx.fillStyle='#ffff00'; minimapCtx.beginPath(); minimapCtx.arc(player.x*scale,player.y*scale,3,0,Math.PI*2); minimapCtx.fill();
+
+        const activeWeaponId=getActiveWeaponId();
+        if(hud) hud.innerHTML = `
+            <div><span style="color:red;">❤️ ${Math.ceil(player.hp)}/${player.maxHp}</span> ${player.poisonedTimer>0?'<span style="color:green;">☠️</span>':''} | ${mode==='levels'?'Уровень '+currentLevel:'Бесконечный'}</div>
+            <div style="display:flex;">
+                <div class="slot ${currentWeaponSlot===1?'active':''}"><span class="key">1</span> ${activeSlot1||'—'}</div>
+                <div class="slot ${currentWeaponSlot===2?'active':''}"><span class="key">2</span> ${activeSlot2} <small>(F)</small></div>
+                <div class="slot"><span class="key">3</span> 🧨 ${grenades}</div>
+                <div class="slot"><span class="key">4</span> 💊 ${medkits}</div>
+                <div class="slot"><span class="key">5</span> ⚡ ${speedDrinks}</div>
+            </div>
+            <div>💰 ${coins} | Мобы: ${levelMobsKilled}/${levelMobsTotal}</div>
+        `;
+        if(activeWeaponId && ammo[activeWeaponId]){
+            let current=ammo[activeWeaponId].current, max=weaponsData[activeWeaponId].magSize;
+            ammoDisplay.textContent=`${current}/${max} ${player.reloading?'(ПЕРЕЗАРЯДКА)':''}`;
+            if(activeWeaponId==='Flamethrower'){ fuelBar.style.display='block'; fuelFill.style.width=(current/max*100)+'%'; }
+            else { fuelBar.style.display='none'; }
+        } else { ammoDisplay.textContent=''; fuelBar.style.display='none'; }
+    }
+
+    function gameLoop(){ update(1/60); draw(); requestAnimationFrame(gameLoop); }
+
+    window.addEventListener('keydown', e => {
+        keys[e.code]=true;
+        if(gameState==='playing'){
+            if(e.code==='Digit1'){
+                currentWeaponSlot = 1;
+                if(slot1Weapons.length>0){
+                    let idx=slot1Weapons.indexOf(activeSlot1);
+                    activeSlot1=slot1Weapons[(idx+1)%slot1Weapons.length];
+                    if(!ammo[activeSlot1]) initAmmo(activeSlot1);
+                }
+            } else if(e.code==='Digit2'){ currentWeaponSlot = 2; }
+            else if(e.code==='KeyF'){
+                if(currentWeaponSlot === 2 && slot2Weapons.length>0){
+                    let idx=slot2Weapons.indexOf(activeSlot2);
+                    activeSlot2=slot2Weapons[(idx+1)%slot2Weapons.length];
+                    if(!ammo[activeSlot2]) initAmmo(activeSlot2);
+                }
+            } else if(e.code==='Digit3'){ throwGrenade(); }
+            else if(e.code==='Digit4'){ useMedkit(); }
+            else if(e.code==='Digit5'){ useSpeedDrink(); }
+            else if(e.code==='KeyI') openInventory();
+            else if(e.code==='KeyR') reloadWeapon();
+        }
+        if(e.code==='Escape'){ if(gameState==='playing'){ gameState='menu'; mainMenu.style.display='flex'; resumeBtn.style.display='block'; } }
+    });
+    window.addEventListener('keyup', e => { keys[e.code]=false; });
+    canvas.addEventListener('mousemove', e => { let rect=canvas.getBoundingClientRect(); mouse.x=(e.clientX-rect.left)*(canvas.width/rect.width); mouse.y=(e.clientY-rect.top)*(canvas.height/rect.height); });
+    canvas.addEventListener('mousedown', e => { if(e.button===0) mouse.down=true; });
+    canvas.addEventListener('mouseup', e => { if(e.button===0) mouse.down=false; });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+    function startLevel(level){
+        currentLevel=level; mode='levels'; player.hp=player.maxHp; player.poisonedTimer=0; player.reloading=false; player.reloadTimer=0;
+        player.x=WORLD_WIDTH/2; player.y=WORLD_HEIGHT/2;
+        generateWalls(level); spawnEnemiesForLevel(level); generateDecorations(level);
+        bossSpawned=false; bossDefeated=false; levelComplete=false;
+        explosions = []; shockwaves = []; cracks = [];
+        bgImage.src = levelBackgrounds[level] || '';
+        gameState='playing'; mainMenu.style.display='none'; shopPanel.style.display='none'; inventoryPanel.style.display='none'; colorPanel.style.display='none';
+    }
+    function startEndless(){
+        mode='endless'; player.hp=player.maxHp; player.poisonedTimer=0; player.reloading=false; player.reloadTimer=0;
+        player.x=WORLD_WIDTH/2; player.y=WORLD_HEIGHT/2;
+        generateWalls(1); spawnEnemiesForLevel(1); decorations=[];
+        bossSpawned=false; bossDefeated=false; levelComplete=false;
+        bgImage.src = levelBackgrounds[1] || '';
+        gameState='playing'; mainMenu.style.display='none';
+    }
+
+    function openShop(){
+        shopPanel.style.display='flex'; coinsDisplay.textContent='💰 '+coins;
+        let html='<h3>СЛОТ 1 (пулемёты/огнемёт)</h3>';
+        ['M4A1','P90','AK47','Flamethrower'].forEach(id=>{ let w=weaponsData[id]; let owned=slot1Weapons.includes(id); html+=`<div class="shop-item"><span>${id} (${w.price}💰)</span>`+(owned?`<button onclick="equipWeapon('${id}')">Экипировать</button>`:`<button onclick="buyWeapon('${id}')">Купить</button>`)+`</div>`; });
+        html+='<h3>СЛОТ 2 (пистолеты)</h3>';
+        ['G22','Revolver','TEC-9','FiveSeven','DesertEagle','P350'].forEach(id=>{ let w=weaponsData[id]; let owned=slot2Weapons.includes(id); html+=`<div class="shop-item"><span>${id} (${w.price}💰)</span>`+(owned?`<button onclick="equipWeapon('${id}')">Экипировать</button>`:`<button onclick="buyWeapon('${id}')">Купить</button>`)+`</div>`; });
+        html+='<h3>Гранаты (макс 5)</h3>';
+        html+=`<div class="shop-item"><span>Граната HE (300💰) ${grenades}</span><button onclick="buyGrenade()">Купить</button></div>`;
+        html+='<h3>Аптечки</h3>';
+        html+=`<div class="shop-item"><span>Большая аптечка (500💰) ${medkits}</span><button onclick="buyMedkit()">Купить</button></div>`;
+        html+='<h3>Напиток скорости (100💰)</h3>';
+        html+=`<div class="shop-item"><span>Напиток ${speedDrinks}</span><button onclick="buyDrink()">Купить</button></div>`;
+        shopItemsDiv.innerHTML=html;
+    }
+    window.buyWeapon=function(id){
+        let w=weaponsData[id]; if(coins<w.price) return alert('Недостаточно монет'); coins-=w.price;
+        if(w.slot===1){ if(!slot1Weapons.includes(id)) slot1Weapons.push(id); activeSlot1=id; currentWeaponSlot=1; }
+        else { if(!slot2Weapons.includes(id)) slot2Weapons.push(id); activeSlot2=id; currentWeaponSlot=2; }
+        if(!ammo[id]) initAmmo(id); saveGame(); openShop();
+    };
+    window.equipWeapon=function(id){
+        let w=weaponsData[id];
+        if(w.slot===1){ activeSlot1=id; currentWeaponSlot=1; }
+        else { activeSlot2=id; currentWeaponSlot=2; }
+        if(!ammo[id]) initAmmo(id); saveGame(); openShop();
+    };
+    window.buyGrenade=function(){ if(coins<300) return alert('Недостаточно монет'); if(grenades>=MAX_CONSUMABLES) return alert('Максимум 5'); coins-=300; grenades++; saveGame(); openShop(); };
+    window.buyMedkit=function(){ if(coins<500) return alert('Недостаточно монет'); if(medkits>=MAX_CONSUMABLES) return alert('Максимум 5'); coins-=500; medkits++; saveGame(); openShop(); };
+    window.buyDrink=function(){ if(coins<100) return alert('Недостаточно монет'); if(speedDrinks>=MAX_CONSUMABLES) return alert('Максимум 5'); coins-=100; speedDrinks++; saveGame(); openShop(); };
+    function openInventory(){
+        inventoryPanel.style.display='flex';
+        let html='<p>Слот 1 (активен): '+(activeSlot1||'нет')+'</p>';
+        slot1Weapons.forEach(id=>html+=`<button onclick="equipWeapon('${id}');openInventory();">${id}</button>`);
+        html+='<p>Слот 2 (активен): '+activeSlot2+'</p>';
+        slot2Weapons.forEach(id=>html+=`<button onclick="equipWeapon('${id}');openInventory();">${id}</button>`);
+        invSlotsDiv.innerHTML=html;
+    }
+
+    function updateLevelButtons(){
+        let html='<div style="display:flex; flex-wrap:wrap; justify-content:center;">';
+        for(let i=1;i<=MAX_LEVELS;i++){ let locked=i>unlockedLevel; html+=`<button class="level-btn ${locked?'locked':''}" onclick="startLevel(${i})">Уровень ${i}</button>`; }
+        html+='</div>'; levelSelectDiv.innerHTML=html;
+    }
+
+    document.getElementById('endless-btn').addEventListener('click', startEndless);
+    document.getElementById('shop-btn-menu').addEventListener('click', ()=>{ openShop(); mainMenu.style.display='none'; });
+    document.getElementById('color-btn-menu').addEventListener('click', ()=>{ colorPanel.style.display='flex'; mainMenu.style.display='none'; });
+    document.getElementById('resume-btn').addEventListener('click', ()=>{ gameState='playing'; mainMenu.style.display='none'; resumeBtn.style.display='none'; });
+    document.getElementById('close-shop').addEventListener('click', ()=>{ shopPanel.style.display='none'; mainMenu.style.display='flex'; });
+    document.getElementById('close-inv').addEventListener('click', ()=>{ inventoryPanel.style.display='none'; });
+    document.getElementById('close-color').addEventListener('click', ()=>{ colorPanel.style.display='none'; mainMenu.style.display='flex'; });
+    document.getElementById('player-color').addEventListener('input', e=>{ playerColor=e.target.value; saveGame(); });
+    document.getElementById('weapon-color').addEventListener('input', e=>{ weaponColor=e.target.value; saveGame(); });
+    window.startLevel = startLevel;
+
+    function init(){
+        canvas.width=1200; canvas.height=800;
+        loadGame();
+        if(!slot2Weapons.includes('G22')){ slot2Weapons.push('G22'); activeSlot2='G22'; }
+        if(!activeSlot2) activeSlot2='G22';
+        if(!ammo['G22']) initAmmo('G22');
+        if(activeSlot1 && !ammo[activeSlot1]) initAmmo(activeSlot1);
+        updateLevelButtons();
+        mainMenu.style.display='flex';
+        bgImage.src = levelBackgrounds[1] || '';
+        requestAnimationFrame(gameLoop);
+    }
+    init();
+})();
+</script>
+</body>
+</html>
